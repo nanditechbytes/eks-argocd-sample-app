@@ -1,0 +1,58 @@
+name: hello-world-gitops
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "sample-app/**"
+      - ".github/workflows/gitops-pipeline.yaml"
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-west-2
+  ECR_REPOSITORY: hello-world # keep in sync with infra var `ecr_repository_name`
+
+jobs:
+  build-and-update-gitops:
+    runs-on: ubuntu-latest
+    environment: DEV
+    permissions:
+      id-token: write
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_OIDC_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push container image
+        id: build-image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          IMAGE_URI="${REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}"
+          echo "Building ${IMAGE_URI}"
+          docker build -t "${IMAGE_URI}" sample-app
+          docker push "${IMAGE_URI}"
+          echo "image=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
+
+      - name: Update GitOps manifest with new image
+        env:
+          IMAGE_URI: ${{ steps.build-image.outputs.image }}
+        run: |
+          sed -i "s|image: .* # gitops-managed|image: ${IMAGE_URI} # gitops-managed|" gitops/hello-world/deployment.yaml
+
+      - name: Commit manifest change
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore: update hello-world image to ${{ steps.build-image.outputs.image }}"
+          file_pattern: gitops/hello-world/deployment.yaml

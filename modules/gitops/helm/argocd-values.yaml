@@ -1,0 +1,27 @@
+global:
+  image:
+    tag: v2.11.3
+
+server:
+  service:
+    type: LoadBalancer
+  extraArgs:
+    - --insecure
+  ingress:
+    enabled: false
+
+configs:
+  params:
+    server.insecure: true
+
+controller:
+  metrics:
+    enabled: true
+
+redis:
+  metrics:
+    enabled: true
+
+repoServer:
+  metrics:
+    enabled: true
